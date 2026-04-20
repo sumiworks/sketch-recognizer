@@ -4,13 +4,15 @@ import torch
 import clip
 from PIL import Image
 import numpy as np
+import re
 
 st.set_page_config(
-    page_title="Sketch Recognizer",
+    page_title="AI Sketch Recognizer",
     page_icon="🎨",
     layout="wide"
 )
 
+# Custom CSS for a professional look
 st.markdown("""
 <style>
     .stApp {
@@ -49,30 +51,61 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown('<div class="title">🎨 Sketch Recognizer</div>', unsafe_allow_html=True)
-st.markdown('<div class="subtitle">描いた絵が何に似ているかをAIが判定します</div>', unsafe_allow_html=True)
+st.markdown('<div class="title">🎨 AI Sketch Recognizer</div>', unsafe_allow_html=True)
+st.markdown('<div class="subtitle">AI identifies what your sketch looks like using CLIP model.</div>', unsafe_allow_html=True)
+
+@st.cache_resource
+def load_clip_model():
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model, preprocess = clip.load("ViT-B/32", device=device)
+    return model, preprocess, device
+
+model, preprocess, device = load_clip_model()
 
 with st.sidebar:
-    st.header("⚙️ 設定")
-    stroke_width = st.slider("ブラシの太さ", 1, 20, 5)
-    stroke_color = st.color_picker("ブラシの色", "#000000")
-    bg_color = st.color_picker("背景色", "#ffffff")
+    st.header("⚙️ Settings")
+    stroke_width = st.slider("Brush Width", 1, 20, 5)
+    stroke_color = st.color_picker("Brush Color", "#000000")
+    bg_color = st.color_picker("Background Color", "#ffffff")
     st.divider()
-    st.markdown("### 📋 使い方")
-    st.markdown("1. キャンバスに絵を描く")
-    st.markdown("2. 「判定する」ボタンを押す")
-    st.markdown("3. AIが判定結果を表示")
+    st.markdown("### 🏷️ Custom Labels")
+    user_input = st.text_input("Add labels (comma separated)", placeholder="e.g. rocket, sushi")
 
-candidates = [
-    "a dog", "a cat", "a bird", "a fish", "a rabbit",
-    "a car", "a bicycle", "a house", "a tree", "a flower",
-    "a person", "a sun", "a star", "a heart", "an apple"
+default_candidates = [
+    "dog", "cat", "bird", "fish", "rabbit",
+    "car", "bicycle", "house", "tree", "flower",
+    "person", "sun", "star", "heart", "apple"
 ]
+
+custom_words = []
+if user_input:
+    raw_items = re.split(r'[ ,\./\s]+', user_input)
+    custom_words = [x.strip().lower() for x in raw_items if x.strip()]
+
+all_display_labels = sorted(list(set(default_candidates + custom_words)))
+
+candidates = []
+for word in all_display_labels:
+    article = "an" if word[0] in "aeiou" else "a"
+    candidates.append(f"{article} {word}")
+
+with st.sidebar:
+    if custom_words:
+        st.caption("Current custom labels:")
+        st.write(f"✅ {', '.join(custom_words)}")
+    
+    st.caption("The AI is looking for these objects:")
+    st.write(", ".join(all_display_labels))
+    st.divider()
+    st.markdown("### 📋 How to use")
+    st.markdown("1. Draw something on the canvas")
+    st.markdown("2. Click the 'Recognize' button")
+    st.markdown("3. See AI's top 3 predictions")
 
 col1, col2 = st.columns([1, 1])
 
 with col1:
-    st.markdown("### ✏️ キャンバス")
+    st.markdown("### ✏️ Canvas")
     canvas_result = st_canvas(
         fill_color="white",
         stroke_width=stroke_width,
@@ -85,13 +118,11 @@ with col1:
     )
 
 with col2:
-    st.markdown("### 🔍 判定結果")
+    st.markdown("### 🔍 Recognition Results")
     
-    if st.button("🚀 判定する", use_container_width=True):
+    if st.button("🚀 Recognize", use_container_width=True):
         if canvas_result.image_data is not None:
-            with st.spinner("AIが判定中..."):
-                device = "cuda" if torch.cuda.is_available() else "cpu"
-                model, preprocess = clip.load("ViT-B/32", device=device)
+            with st.spinner("AI is thinking..."):
 
                 image = Image.fromarray(
                     canvas_result.image_data.astype(np.uint8)
@@ -108,14 +139,14 @@ with col2:
                 values, indices = similarity[0].topk(3)
 
                 for i, (value, index) in enumerate(zip(values, indices)):
-                    label = candidates[index].replace("a ", "").replace("an ", "")
+                    label = candidates[index].replace("a ", "").replace("an ", "").capitalize()
                     score = value.item()
                     medal = ["🥇", "🥈", "🥉"][i]
                     st.markdown(f"""
                     <div class="result-card">
                         <div class="result-label">{medal} {label}</div>
-                        <div class="result-score">{score:.0%} 一致</div>
+                        <div class="result-score">{score:.0%} Match</div>
                     </div>
                     """, unsafe_allow_html=True)
         else:
-            st.warning("絵を描いてから判定してください")
+            st.warning("Please draw something before recognizing.")
